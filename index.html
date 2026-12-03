@@ -5,11 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#2563eb">
 <title>顺丰驿站数据记录与可视化 V6</title>
-<!-- V5 / 2026-11-17：字段瘦身、取件计时、透视汇总、天气自动带出 -->
-<!-- V6 / 2026-12-03：记录可编辑（按 id 局部更新）、列表筛选、导入三选、计时小时分布、演示模式、天气补到 12-02 -->
-<link rel="manifest" href='data:application/manifest+json,{"name":"顺丰驿站数据记录","short_name":"驿站数据","start_url":"./","display":"standalone","background_color":"#f1f5f9","theme_color":"#2563eb"}'>
 <script>
-/* echarts 异步加载：CDN 慢或被拦截时不阻塞页面脚本（否则底部导航会点不动） */
+/* echarts 异步加载：CDN 慢或被拦截时不再阻塞页面脚本（否则导航会点不动） */
 (function(){
   var urls = [
     'https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js',
@@ -18,20 +15,21 @@
   ];
   var i = 0;
   function load(){
-    if(i >= urls.length) return;
+    if(i >= urls.length) return;                 /* 全失败：保持纯表格模式 */
     var s = document.createElement('script');
-    s.src = urls[i++]; s.async = true;
-    var timer = setTimeout(function(){
+    s.src = urls[i++];
+    s.async = true;
+    var timer = setTimeout(function(){            /* 挂起不响应时也换下一个源 */
       if(!window.echarts){ try{ document.head.removeChild(s); }catch(e){} load(); }
     }, 6000);
     s.onload = function(){
       clearTimeout(timer);
       var el = document.getElementById('chart-trend');
-      if(el){ el.style.display=''; el.style.height=''; el.innerHTML=''; }
-      var a = document.querySelector('.panel.active');
-      if(a && a.id === 'panel-data' && window.renderData){ try{ renderData(); }catch(e){} }
+      if(el){ el.style.display = ''; el.style.height = ''; el.innerHTML = ''; }
+      var active = document.querySelector('.panel.active');
+      if(active && active.id === 'panel-data' && window.renderData){ try { renderData(); } catch(e){} }
     };
-    s.onerror = function(){ clearTimeout(timer); load(); };
+    s.onerror = function(){ clearTimeout(timer); load(); };   /* 换下一个源 */
     document.head.appendChild(s);
   }
   load();
@@ -79,8 +77,8 @@ main{max-width:680px;margin:0 auto;padding:14px 12px 20px;}
 .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
 .btn-sm{flex:1;min-width:110px;padding:10px;font-size:13.5px;border-radius:10px;border:1px solid var(--border);background:#f8fafc;cursor:pointer;font-family:inherit;font-weight:500;}
 .btn-sm.danger{color:var(--danger);border-color:#fecaca;background:#fef2f2;}
-.bottom-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom);z-index:100;}
-.tab{flex:1;padding:9px 4px;text-align:center;font-size:11.5px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;}
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#fff;border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom);z-index:900;}
+.tab{flex:1;padding:9px 4px;text-align:center;font-size:11.5px;color:var(--muted);background:none;border:none;cursor:pointer;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:3px;touch-action:manipulation;}
 .tab.active{color:var(--primary);font-weight:600;}
 .tab .ico{font-size:19px;line-height:1;}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(15,23,42,.92);color:#fff;padding:9px 20px;border-radius:20px;font-size:13.5px;opacity:0;transition:all .25s;z-index:999;pointer-events:none;}
@@ -809,4 +807,262 @@ function renderPivot(daily){
     title: { text: PIVOT_LABEL[dim] + '维度：' + $('#pivot-metric').selectedOptions[0].text + '合计', left:'center', textStyle:{fontSize:13} },
     tooltip: { trigger:'axis' },
     xAxis: { type:'category', data: chartData.map(function(d){return d.k;}), axisLabel:{fontSize:10, rotate: chartData.length>8?45:0} },
-    yAxis: { type:'
+    yAxis: { type:'value' },
+    series: [{ type:'bar', data: chartData.map(function(d){return d.v;}), itemStyle:{color:'#2563eb'} }],
+    grid: { left:'12%', right:'5%', bottom: chartData.length>8?'22%':'14%', top:'18%' }
+  }, true);
+}
+
+/* ================= 列表筛选 ================= */
+var listFilter = { start:'', end:'', mode:'' };
+
+window.applyListFilter = function(){
+  listFilter.start = $('#flt-start').value;
+  listFilter.end = $('#flt-end').value;
+  listFilter.mode = $('#flt-mode').value;
+  renderData();
+};
+
+window.resetListFilter = function(){
+  $('#flt-start').value = ''; $('#flt-end').value = ''; $('#flt-mode').value = '';
+  listFilter = { start:'', end:'', mode:'' };
+  renderData();
+};
+
+function renderData(){
+  var daily = load(KEYS.daily);
+  var timing = load(KEYS.timing);
+  $('#stat-daily').textContent = daily.length;
+  $('#stat-timing').textContent = timing.length;
+  $('#stat-days').textContent = new Set(daily.map(function(r){ return r.date; })).size;
+
+  var view = daily.slice();
+  if(listFilter.start) view = view.filter(function(r){ return r.date >= listFilter.start; });
+  if(listFilter.end) view = view.filter(function(r){ return r.date <= listFilter.end; });
+  if(listFilter.mode) view = view.filter(function(r){ return (r.flowMode || modeOf(r.date)) === listFilter.mode; });
+  $('#list-count').textContent = '共 ' + daily.length + ' 条'
+    + (view.length !== daily.length ? '，当前筛选出 ' + view.length + ' 条' : '');
+  $('#list-daily').innerHTML = view.length ? view.map(function(r){
+    var w = r.weather || (wxOf(r.date) ? wxOf(r.date).lvl : '');
+    return '<div class="rec"><div class="rec-main">' +
+      '<div class="rec-title">' + r.date + ' <span style="font-size:12px;font-weight:normal;color:#64748b;">[' + (r.flowMode||'未标记') + ']' + (w ? ' · ' + w : '') + '</span></div>' +
+      '<div class="rec-sub">入库 ' + r.inbound + ' · 签收 ' + r.outbound + ' · 异常量 ' + (r.abnormal||0) + ' · 寄件 ' + r.send + ' · 在岗 ' + (r.staff||0) + '人</div>' +
+      (r.note ? '<div class="rec-note">' + esc(r.note) + '</div>' : '') +
+      '</div><div class="rec-actions">' +
+      '<button class="btn-edit" onclick="editRec(\'' + r.id + '\')">编辑</button>' +
+      '<button class="btn-del" onclick="delRec(\'daily\',\'' + r.id + '\')">删除</button>' +
+      '</div></div>';
+  }).join('') : '<p class="empty">' + (daily.length ? '没有符合筛选条件的记录' : '暂无记录') + '</p>';
+
+  if(!window.echarts){
+    ['chart-trend','chart-hour'].forEach(function(id){ var el = document.getElementById(id); if(el) el.style.display = 'none'; });
+    $('#chart-trend').innerHTML = '<p class="empty">图表库未加载（需联网），下方表格数据不受影响</p>';
+    $('#chart-trend').style.display = 'block';
+    $('#chart-trend').style.height = 'auto';
+  } else {
+  if(!chartTrend) chartTrend = echarts.init(document.getElementById('chart-trend'));
+  if(!chartHour) chartHour = echarts.init(document.getElementById('chart-hour'));
+
+  var startDate = $('#chart-start-date').value, endDate = $('#chart-end-date').value;
+  var filtered = daily.slice().sort(function(a,b){ return a.date < b.date ? 1 : -1; });
+  if(startDate || endDate){
+    filtered = filtered.filter(function(r){
+      if(startDate && r.date < startDate) return false;
+      if(endDate && r.date > endDate) return false;
+      return true;
+    });
+  } else {
+    filtered = filtered.slice(0, 14);
+  }
+  var rows = filtered.slice().reverse();
+
+  chartTrend.setOption({
+    title: { text: (startDate || endDate) ? '自定义区间趋势' : '近 14 日趋势', left:'center', textStyle:{fontSize:14} },
+    tooltip: { trigger:'axis' },
+    legend: { data:['入库量','签收量','异常量'], bottom:0, textStyle:{fontSize:11} },
+    xAxis: { type:'category', data: rows.map(function(r){ return r.date.slice(5); }), axisLabel:{fontSize:10} },
+    yAxis: { type:'value' },
+    series: [
+      { name:'入库量', type:'line', data: rows.map(function(r){ return r.inbound; }), smooth:true, itemStyle:{color:'#2563eb'} },
+      { name:'签收量', type:'line', data: rows.map(function(r){ return r.outbound; }), smooth:true, itemStyle:{color:'#059669'} },
+      { name:'异常量', type:'line', data: rows.map(function(r){ return r.abnormal||0; }), smooth:true, itemStyle:{color:'#dc2626'} }
+    ],
+    grid: { left:'12%', right:'5%', bottom:'15%', top:'15%' }
+  }, true);
+
+  var hours = ['09:00-10:00','10:00-11:00','11:00-12:00','12:00-13:00','13:00-14:00','14:00-15:00','15:00-16:00','16:00-17:00','17:00-18:00','18:00-19:00','19:00-20:00'];
+  var hg = {};
+  load('yz_hourly_v4').forEach(function(r){ hg[r.hour] = (hg[r.hour]||0) + r.count; });
+  var hk = Object.keys(hg).sort();
+  chartHour.setOption({
+    title: { text:'时段取件人数分布', left:'center', textStyle:{fontSize:14} },
+    tooltip: { trigger:'axis' },
+    xAxis: { type:'category', data: hk.length ? hk : hours, axisLabel:{fontSize:9, rotate:45} },
+    yAxis: { type:'value' },
+    series: [{ name:'取件人数', type:'bar', data: hk.map(function(h){ return hg[h]; }), itemStyle:{color:'#2563eb'} }],
+    grid: { left:'12%', right:'5%', bottom:'20%', top:'15%' }
+  }, true);
+
+  }
+
+  renderPivot(daily);
+}
+
+$('#pivot-dim').addEventListener('change', function(){ renderPivot(load(KEYS.daily)); });
+$('#pivot-metric').addEventListener('change', function(){ renderPivot(load(KEYS.daily)); });
+
+window.delRec = function(type, id){
+  if(!confirm('确定删除这条记录？')) return;
+  save(KEYS[type], load(KEYS[type]).filter(function(r){ return r.id !== id; }));
+  renderData(); renderToday(); renderDailySummary(); toast('已删除');
+};
+
+/* ================= 导入导出 ================= */
+window.exportDaily = function(){
+  var list = load(KEYS.daily);
+  if(!list.length) return toast('暂无数据');
+  var heads = ['日期','星期','业务模式','天气','降水mm','最高温℃','入库量','签收量','异常量','寄件量','在岗人数','备注'];
+  var rows = list.slice().sort(function(a,b){ return a.date < b.date ? -1 : 1; }).map(function(r){
+    return [r.date, weekdayOf(r.date), r.flowMode||'', r.weather||'', r.rain, r.tmax, r.inbound, r.outbound, r.abnormal||0, r.send, r.staff||0, r.note||''];
+  });
+  download('驿站每日数据_' + todayStr() + '.csv', toCSV(heads, rows));
+};
+
+window.backupAll = function(){
+  var data = { version:5, daily: load(KEYS.daily), timing: load(KEYS.timing), exportedAt: new Date().toISOString() };
+  download('驿站数据备份_' + todayStr() + '.json', JSON.stringify(data, null, 2), 'application/json');
+};
+
+/* 导入：同日期冲突时三选（覆盖 / 跳过 / 取消） */
+function normalizeDaily(r){
+  var w = wxOf(r.date);
+  return {
+    id: r.id || uid(), date: r.date,
+    inbound: num(r.inbound), outbound: num(r.outbound), send: num(r.send),
+    abnormal: num(r.abnormal != null ? r.abnormal : r.abnormalOut),   /* V4 兼容 */
+    staff: num(r.staff),
+    flowMode: r.flowMode || modeOf(r.date),
+    weather: r.weather || (w ? w.lvl : ''),
+    rain: r.rain != null ? r.rain : (w ? w.rain : ''),
+    tmax: r.tmax != null ? r.tmax : (w ? w.tmax : ''),
+    note: r.note || '', ts: r.ts || Date.now()
+  };
+}
+
+function askImportChoice(nConflict){
+  return new Promise(function(resolve){
+    var mask = document.createElement('div');
+    mask.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(15,23,42,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:18px;';
+    var box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:14px;padding:18px;max-width:340px;width:100%;font-size:14px;line-height:1.6;';
+    box.innerHTML = '<b>有 ' + nConflict + ' 条记录的日期与本机重复</b>'
+      + '<p style="margin:8px 0 14px;color:#64748b;font-size:13px;">覆盖：用备份里的数据替换本机同日记录；跳过：保留本机记录，只补新增日期。</p>';
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+    function mk(txt, val, css){
+      var b = document.createElement('button');
+      b.textContent = txt;
+      b.style.cssText = 'padding:11px;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;font-size:14px;font-family:inherit;cursor:pointer;' + (css || '');
+      b.onclick = function(){ document.body.removeChild(mask); resolve(val); };
+      return b;
+    }
+    row.appendChild(mk('覆盖重复日期', 'overwrite', 'background:#2563eb;color:#fff;border-color:#2563eb;font-weight:600;'));
+    row.appendChild(mk('跳过重复日期，只补新增', 'skip'));
+    row.appendChild(mk('取消导入', 'cancel'));
+    box.appendChild(row);
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+  });
+}
+
+document.getElementById('file-import').addEventListener('change', function(e){
+  var f = e.target.files[0]; if(!f) return;
+  e.target.value = '';
+  var reader = new FileReader();
+  reader.onload = function(ev){
+    var data;
+    try { data = JSON.parse(ev.target.result); }
+    catch(err){ alert('导入失败：' + err.message); return; }
+
+    var incDaily = (Array.isArray(data.daily) ? data.daily : [])
+      .filter(function(r){ return r && r.date; }).map(normalizeDaily);
+    var incTiming = (Array.isArray(data.timing) ? data.timing : []).map(function(r){
+      return {
+        id: r.id || uid(), date: r.date, hour: r.hour, sec: num(r.sec),
+        needSearch: !!r.needSearch, note: r.note || '', ts: r.ts || Date.now()
+      };
+    });
+
+    var cur = load(KEYS.daily);
+    var dates = new Set(cur.map(function(r){ return r.date; }));
+    var nConflict = incDaily.filter(function(r){ return dates.has(r.date); }).length;
+
+    var pick = nConflict ? askImportChoice(nConflict) : Promise.resolve('skip');
+    pick.then(function(mode){
+      if(mode === 'cancel'){ toast('已取消导入'); return; }
+
+      var merged = cur.slice();
+      var added = 0, replaced = 0, skipped = 0;
+      incDaily.forEach(function(r){
+        var i = merged.findIndex(function(x){ return x.date === r.date; });
+        if(i >= 0){
+          if(mode === 'overwrite'){ r.id = merged[i].id; merged[i] = r; replaced++; }
+          else { skipped++; }
+        } else { merged.push(r); added++; }
+      });
+      merged.sort(function(a,b){ return a.date < b.date ? 1 : -1; });
+      save(KEYS.daily, merged);
+
+      var tm = new Map(load(KEYS.timing).map(function(r){ return [r.id, r]; }));
+      var tAdded = 0;
+      incTiming.forEach(function(r){ if(!tm.has(r.id)){ tm.set(r.id, r); tAdded++; } });
+      save(KEYS.timing, Array.from(tm.values()));
+
+      renderData(); renderToday(); renderDailySummary(); renderTiming();
+      toast('导入完成：新增 ' + added + '，覆盖 ' + replaced + '，跳过 ' + skipped
+        + (tAdded ? '，计时 +' + tAdded : ''));
+    });
+  };
+  reader.readAsText(f);
+});
+
+window.clearAll = function(){
+  if(!confirm('确定清空全部数据？此操作不可恢复！')) return;
+  Object.keys(KEYS).forEach(function(k){ localStorage.removeItem(KEYS[k]); });
+  renderData(); renderToday(); renderDailySummary(); renderTiming(); toast('已清空');
+};
+
+/* ================= 启动 ================= */
+(function init(){
+  if(DEMO){
+    var bn = $('#demo-banner');
+    if(bn) bn.style.display = 'block';
+  }
+  /* V4 → V5 本机数据迁移（演示模式不碰本机数据） */
+  if(!DEMO && !localStorage.getItem(KEYS.daily)){
+    var olds = load(OLD_KEYS.daily);
+    if(olds.length){
+      var migrated = olds.map(function(r){
+        return {
+          id: r.id || uid(), date: r.date,
+          inbound: num(r.inbound), outbound: num(r.outbound), send: num(r.send),
+          abnormal: num(r.abnormalOut), staff: num(r.staff),
+          flowMode: r.flowMode || modeOf(r.date),
+          weather: wxOf(r.date) ? wxOf(r.date).lvl : '',
+          rain: wxOf(r.date) ? wxOf(r.date).rain : '',
+          tmax: wxOf(r.date) ? wxOf(r.date).tmax : '',
+          note: r.note || '', ts: r.ts || Date.now()
+        };
+      });
+      save(KEYS.daily, migrated);
+      toast('已迁移 ' + migrated.length + ' 条旧记录');
+    }
+  }
+
+  $('#d-date').value = todayStr();
+  $('#d-date').dispatchEvent(new Event('change'));
+  renderToday(); renderDailySummary(); renderTiming();
+})();
+</script>
+</body>
+</html>
