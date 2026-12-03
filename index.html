@@ -8,7 +8,35 @@
 <!-- V5 / 2026-11-17：字段瘦身、取件计时、透视汇总、天气自动带出 -->
 <!-- V6 / 2026-12-03：记录可编辑（按 id 局部更新）、列表筛选、导入三选、计时小时分布、演示模式、天气补到 12-02 -->
 <link rel="manifest" href='data:application/manifest+json,{"name":"顺丰驿站数据记录","short_name":"驿站数据","start_url":"./","display":"standalone","background_color":"#f1f5f9","theme_color":"#2563eb"}'>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script>
+/* echarts 异步加载：CDN 慢或被拦截时不阻塞页面脚本（否则底部导航会点不动） */
+(function(){
+  var urls = [
+    'https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js',
+    'https://cdn.staticfile.net/echarts/5.4.3/echarts.min.js',
+    'https://unpkg.com/echarts@5.4.3/dist/echarts.min.js'
+  ];
+  var i = 0;
+  function load(){
+    if(i >= urls.length) return;
+    var s = document.createElement('script');
+    s.src = urls[i++]; s.async = true;
+    var timer = setTimeout(function(){
+      if(!window.echarts){ try{ document.head.removeChild(s); }catch(e){} load(); }
+    }, 6000);
+    s.onload = function(){
+      clearTimeout(timer);
+      var el = document.getElementById('chart-trend');
+      if(el){ el.style.display=''; el.style.height=''; el.innerHTML=''; }
+      var a = document.querySelector('.panel.active');
+      if(a && a.id === 'panel-data' && window.renderData){ try{ renderData(); }catch(e){} }
+    };
+    s.onerror = function(){ clearTimeout(timer); load(); };
+    document.head.appendChild(s);
+  }
+  load();
+})();
+</script>
 <style>
 :root{--primary:#2563eb;--primary-dark:#1d4ed8;--bg:#f1f5f9;--card:#fff;--text:#0f172a;--muted:#64748b;--border:#e2e8f0;--danger:#dc2626;--ok:#059669;--radius:14px;}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
